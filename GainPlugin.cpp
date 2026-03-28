@@ -22,7 +22,9 @@
 #define kSupportsMultipleClipPARs false
 
 ////////////////////////////////////////////////////////////////////////////////
-
+// This is the pixel processor: it multiplies each RGBA channel by four scale factors. It can run on:
+//CPU — multiThreadProcessImages loops pixels and does dst = src * scale per channel.
+//GPU — processImagesCUDA, processImagesOpenCL, processImagesMetal call external kernels with the same _scales array.
 class ImageScaler : public OFX::ImageProcessor
 {
 public:
@@ -35,10 +37,12 @@ public:
 
     void setSrcImg(OFX::Image* p_SrcImg);
     void setScales(float p_ScaleR, float p_ScaleG, float p_ScaleB, float p_ScaleA);
+    void setComponentBnwEnabled(bool p_ComponentBnwEnabled);
 
 private:
     OFX::Image* _srcImg;
     float _scales[4];
+    bool* _componentBnwEnabled;
 };
 
 ImageScaler::ImageScaler(OFX::ImageEffect& p_Instance)
@@ -111,9 +115,20 @@ void ImageScaler::multiThreadProcessImages(OfxRectI p_ProcWindow)
             // do we have a source image to scale up
             if (srcPix)
             {
+                int totalPX = 0;
                 for(int c = 0; c < 4; ++c)
                 {
-                    dstPix[c] = srcPix[c] * _scales[c];
+                    if(c != 3 && _componentBnwEnabled){
+                        totalPX = totalPX +srcPix[c] * _scales[c];
+                    } else {
+                        dstPix[c] = srcPix[c] * _scales[c];
+                    }
+                }
+                if(_componentBnwEnabled){
+                    for(int c = 0; c < 3; ++c)
+                    {
+                        dstPix[c] = totalPX / 3;
+                    }
                 }
             }
             else
@@ -142,6 +157,11 @@ void ImageScaler::setScales(float p_ScaleR, float p_ScaleG, float p_ScaleB, floa
     _scales[1] = p_ScaleG;
     _scales[2] = p_ScaleB;
     _scales[3] = p_ScaleA;
+}
+
+void ImageScaler::setComponentBnwEnabled(bool p_ComponentBnwEnabled)
+{
+    _componentBnwEnabled = p_ComponentBnwEnabled;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -180,6 +200,8 @@ private:
     OFX::DoubleParam* m_ScaleB;
     OFX::DoubleParam* m_ScaleA;
     OFX::BooleanParam* m_ComponentScalesEnabled;
+    OFX::BooleanParam* m_ComponentBnwEnabled;
+
 };
 
 GainPlugin::GainPlugin(OfxImageEffectHandle p_Handle)
@@ -194,7 +216,7 @@ GainPlugin::GainPlugin(OfxImageEffectHandle p_Handle)
     m_ScaleB = fetchDoubleParam("scaleB");
     m_ScaleA = fetchDoubleParam("scaleA");
     m_ComponentScalesEnabled = fetchBooleanParam("scaleComponents");
-
+    m_ComponentBnwEnabled = fetchBooleanParam("bnwComponents");
     // Set the enabledness of our RGBA sliders
     setEnabledness();
 }
@@ -294,6 +316,11 @@ void GainPlugin::setupAndProcess(ImageScaler& p_ImageScaler, const OFX::RenderAr
         aScale = m_ScaleA->getValueAtTime(p_Args.time);
     }
 
+    /*if (m_ComponentBnwEnabled->getValueAtTime(p_Args.time))
+    {
+        bScale = (rScale + gScale) / 2.0;
+    }*/
+
     const double scale = m_Scale->getValueAtTime(p_Args.time);
     rScale *= scale;
     gScale *= scale;
@@ -311,6 +338,9 @@ void GainPlugin::setupAndProcess(ImageScaler& p_ImageScaler, const OFX::RenderAr
 
     // Set the scales
     p_ImageScaler.setScales(rScale, gScale, bScale, aScale);
+
+    // Set the component bnw enabled
+    p_ImageScaler.setComponentBnwEnabled(m_ComponentBnwEnabled->getValueAtTime(p_Args.time));
 
     // Call the base class process member, this will call the derived templated process code
     p_ImageScaler.process();
@@ -464,9 +494,18 @@ void GainPluginFactory::describeInContext(OFX::ImageEffectDescriptor& p_Desc, OF
 
     param = defineScaleParam(p_Desc, "scaleB", "blue", "Scales the blue component of the image", componentScalesGroup);
     page->addChild(*param);
-
+    
     param = defineScaleParam(p_Desc, "scaleA", "alpha", "Scales the alpha component of the image", componentScalesGroup);
     page->addChild(*param);
+
+
+    // Add a boolean to enable the component scale
+    BooleanParamDescriptor* boolParamBnW = p_Desc.defineBooleanParam("bnwComponents");
+    boolParamBnW->setDefault(true);
+    boolParamBnW->setHint("Enables bnw");
+    boolParamBnW->setLabels("Amazing BnW", "BnW Components", "BnW Components");
+    boolParamBnW->setParent(*componentScalesGroup);
+    page->addChild(*boolParamBnW);
 }
 
 ImageEffect* GainPluginFactory::createInstance(OfxImageEffectHandle p_Handle, ContextEnum /*p_Context*/)
