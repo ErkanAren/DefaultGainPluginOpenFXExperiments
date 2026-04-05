@@ -30,6 +30,7 @@ const char *KernelSource = "\n" \
 "   if ((x < p_Width) && (y < p_Height))                                \n" \
 "   {                                                                   \n" \
 "       const int index = ((y * p_Width) + x) * 4;                      \n" \
+"                                                                       \n" \
 "       p_Output[index + 0] = p_Input[index + 0] * p_GainR;             \n" \
 "       p_Output[index + 1] = p_Input[index + 1] * p_GainG;             \n" \
 "       p_Output[index + 2] = p_Input[index + 2] * p_GainB;             \n" \

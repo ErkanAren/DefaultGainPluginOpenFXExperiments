@@ -52,7 +52,7 @@ ImageScaler::ImageScaler(OFX::ImageEffect& p_Instance)
 }
 
 #ifndef __APPLE__
-extern void RunCudaKernel(void* p_Stream, int p_Width, int p_Height, float* p_Gain, int p_Bnw, const float* p_Input, float* p_Output);
+extern void RunCudaKernel(void* p_Stream, int p_Width, int p_Height, float* p_Gain, const float* p_Input, float* p_Output);
 #endif
 
 void ImageScaler::processImagesCUDA()
@@ -361,7 +361,7 @@ public:
         OfxDrawContextHandle contextHandle = OFX::Private::gDrawSuite ? p_Args.context : nullptr;
         if (!contextHandle) return false;
 
-    
+
         const OfxRGBAColourF color = { 1.0f, 0.3f, 0.3f, 1.0f };
         OFX::Private::gDrawSuite->setColour(contextHandle, &color);
         const OfxPointD points[] = { {0.0f, 0.0f}, {100.0f, 100.0f} };
@@ -386,7 +386,7 @@ public:
     const std::string label = std::string("Time: ") + std::to_string(hours) + ":" + std::to_string(minutes) + ":" + std::to_string(seconds);
     OFX::Private::gDrawSuite->drawText(contextHandle, label.c_str(), &textPos, kOfxDrawTextAlignmentCenterH | kOfxDrawTextAlignmentCenterV);
 
-    return true;
+        return true;
     }
 };
 
