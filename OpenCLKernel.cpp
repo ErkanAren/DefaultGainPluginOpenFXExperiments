@@ -16,6 +16,7 @@ const char *KernelSource = "\n" \
 "__kernel void GainAdjustKernel(                                        \n" \
 "   int p_Width,                                                        \n" \
 "   int p_Height,                                                       \n" \
+"   int p_Bnw,                                                          \n" \
 "   float p_GainR,                                                      \n" \
 "   float p_GainG,                                                      \n" \
 "   float p_GainB,                                                      \n" \
@@ -29,11 +30,18 @@ const char *KernelSource = "\n" \
 "   if ((x < p_Width) && (y < p_Height))                                \n" \
 "   {                                                                   \n" \
 "       const int index = ((y * p_Width) + x) * 4;                      \n" \
-"                                                                       \n" \
 "       p_Output[index + 0] = p_Input[index + 0] * p_GainR;             \n" \
 "       p_Output[index + 1] = p_Input[index + 1] * p_GainG;             \n" \
 "       p_Output[index + 2] = p_Input[index + 2] * p_GainB;             \n" \
 "       p_Output[index + 3] = p_Input[index + 3] * p_GainA;             \n" \
+"       if (p_Bnw)                                                      \n" \
+"       {                                                               \n" \
+"           const float gray = (p_Output[index + 0] + p_Output[index + 1] + p_Output[index + 2]) / 3.f; \n" \
+"           p_Output[index + 0] = gray;                                 \n" \
+"           p_Output[index + 1] = gray;                                 \n" \
+"           p_Output[index + 2] = gray;                                 \n" \
+"           p_Output[index + 3] = p_Input[index + 3] * p_GainA;         \n" \
+"       }                                                               \n" \
 "   }                                                                   \n" \
 "}                                                                      \n" \
 "\n";
@@ -93,7 +101,7 @@ private:
 #endif
 };
 
-void RunOpenCLKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, const float* p_Input, float* p_Output)
+void RunOpenCLKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, int p_Bnw, const float* p_Input, float* p_Output)
 {
     cl_int error;
 
@@ -150,6 +158,7 @@ void RunOpenCLKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, con
     int count = 0;
     error  = clSetKernelArg(kernel, count++, sizeof(int), &p_Width);
     error |= clSetKernelArg(kernel, count++, sizeof(int), &p_Height);
+    error |= clSetKernelArg(kernel, count++, sizeof(int), &p_Bnw);
     error |= clSetKernelArg(kernel, count++, sizeof(float), &p_Gain[0]);
     error |= clSetKernelArg(kernel, count++, sizeof(float), &p_Gain[1]);
     error |= clSetKernelArg(kernel, count++, sizeof(float), &p_Gain[2]);

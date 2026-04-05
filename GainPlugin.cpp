@@ -42,16 +42,17 @@ public:
 private:
     OFX::Image* _srcImg;
     float _scales[4];
-    bool* _componentBnwEnabled;
+    bool _componentBnwEnabled;
 };
 
 ImageScaler::ImageScaler(OFX::ImageEffect& p_Instance)
     : OFX::ImageProcessor(p_Instance)
+    , _componentBnwEnabled(false)
 {
 }
 
 #ifndef __APPLE__
-extern void RunCudaKernel(void* p_Stream, int p_Width, int p_Height, float* p_Gain, const float* p_Input, float* p_Output);
+extern void RunCudaKernel(void* p_Stream, int p_Width, int p_Height, float* p_Gain, int p_Bnw, const float* p_Input, float* p_Output);
 #endif
 
 void ImageScaler::processImagesCUDA()
@@ -64,12 +65,12 @@ void ImageScaler::processImagesCUDA()
     float* input = static_cast<float*>(_srcImg->getPixelData());
     float* output = static_cast<float*>(_dstImg->getPixelData());
 
-    RunCudaKernel(_pCudaStream, width, height, _scales, input, output);
+    RunCudaKernel(_pCudaStream, width, height, _scales, _componentBnwEnabled ? 1 : 0, input, output);
 #endif
 }
 
 #ifdef __APPLE__
-extern void RunMetalKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, const float* p_Input, float* p_Output);
+extern void RunMetalKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, int p_Bnw, const float* p_Input, float* p_Output);
 #endif
 
 void ImageScaler::processImagesMetal()
@@ -82,11 +83,11 @@ void ImageScaler::processImagesMetal()
     float* input = static_cast<float*>(_srcImg->getPixelData());
     float* output = static_cast<float*>(_dstImg->getPixelData());
 
-    RunMetalKernel(_pMetalCmdQ, width, height, _scales, input, output);
+    RunMetalKernel(_pMetalCmdQ, width, height, _scales, _componentBnwEnabled ? 1 : 0, input, output);
 #endif
 }
 
-extern void RunOpenCLKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, const float* p_Input, float* p_Output);
+extern void RunOpenCLKernel(void* p_CmdQ, int p_Width, int p_Height, float* p_Gain, int p_Bnw, const float* p_Input, float* p_Output);
 
 void ImageScaler::processImagesOpenCL()
 {
@@ -97,7 +98,7 @@ void ImageScaler::processImagesOpenCL()
     float* input = static_cast<float*>(_srcImg->getPixelData());
     float* output = static_cast<float*>(_dstImg->getPixelData());
 
-    RunOpenCLKernel(_pOpenCLCmdQ, width, height, _scales, input, output);
+    RunOpenCLKernel(_pOpenCLCmdQ, width, height, _scales, _componentBnwEnabled ? 1 : 0, input, output);
 }
 
 void ImageScaler::multiThreadProcessImages(OfxRectI p_ProcWindow)
@@ -360,12 +361,32 @@ public:
         OfxDrawContextHandle contextHandle = OFX::Private::gDrawSuite ? p_Args.context : nullptr;
         if (!contextHandle) return false;
 
+    
         const OfxRGBAColourF color = { 1.0f, 0.3f, 0.3f, 1.0f };
         OFX::Private::gDrawSuite->setColour(contextHandle, &color);
         const OfxPointD points[] = { {0.0f, 0.0f}, {100.0f, 100.0f} };
         OFX::Private::gDrawSuite->draw(contextHandle, kOfxDrawPrimitiveLines, points, 2);
+        
+        if (!_effect)
+        return false;
 
-        return true;
+    OFX::Clip* outClip = _effect->fetchClip(kOfxImageEffectOutputClipName);
+    if (!outClip)
+        return false;
+    const OfxRectD rod = outClip->getRegionOfDefinition(p_Args.time);
+    const OfxPointD textPos = {
+        0.5 * (rod.x1 + rod.x2),
+        0.1 * (rod.y1 + rod.y2)
+    };
+    //const OfxTextAlign alignment = OFX::eTextAlignCenter;
+    int intTime = static_cast<int>(p_Args.time / 10);
+    int seconds = intTime % 60;
+    int minutes = intTime / 60;
+    int hours = intTime / 3600;
+    const std::string label = std::string("Time: ") + std::to_string(hours) + ":" + std::to_string(minutes) + ":" + std::to_string(seconds);
+    OFX::Private::gDrawSuite->drawText(contextHandle, label.c_str(), &textPos, kOfxDrawTextAlignmentCenterH | kOfxDrawTextAlignmentCenterV);
+
+    return true;
     }
 };
 
@@ -506,6 +527,15 @@ void GainPluginFactory::describeInContext(OFX::ImageEffectDescriptor& p_Desc, OF
     boolParamBnW->setLabels("Amazing BnW", "BnW Components", "BnW Components");
     boolParamBnW->setParent(*componentScalesGroup);
     page->addChild(*boolParamBnW);
+
+
+    // Add a boolean to enable the component scale
+    BooleanParamDescriptor* boolShowText = p_Desc.defineBooleanParam("showText");
+    boolShowText->setDefault(true);
+    boolShowText->setHint("Enables text");
+    boolShowText->setLabels("Show Text", "Show Text", "Show Text");
+    boolShowText->setParent(*componentScalesGroup);
+    page->addChild(*boolShowText);
 }
 
 ImageEffect* GainPluginFactory::createInstance(OfxImageEffectHandle p_Handle, ContextEnum /*p_Context*/)
